@@ -47,6 +47,10 @@ def map_key(key: str) -> str:
     system = platform.system()
     if k == "win":
         return "command" if system == "Darwin" else "winleft"
+    if k == "plus":
+        return "equal"
+    if k == "minus":
+        return "-"
     return k
 
 

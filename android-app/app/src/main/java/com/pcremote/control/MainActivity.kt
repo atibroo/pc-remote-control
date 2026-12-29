@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Computer
@@ -52,7 +54,6 @@ import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.VolumeDown
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -62,6 +63,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -484,9 +486,81 @@ fun TouchpadScreen(
     }
 }
 
+private data class ShortcutItem(
+    val title: String,
+    val subtitle: String,
+    val category: String,
+    val keys: List<String>
+)
+
 @Composable
 fun KeyboardScreen(client: PcClient) {
     var textInput by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("الكل") }
+
+    // Custom Shortcut Builder state
+    var useCtrl by remember { mutableStateOf(true) }
+    var useAlt by remember { mutableStateOf(false) }
+    var useShift by remember { mutableStateOf(false) }
+    var useWin by remember { mutableStateOf(false) }
+    var customKey by remember { mutableStateOf("c") }
+
+    val categories = listOf("الكل", "التحرير والملفات", "النظام والنوافذ", "المتصفح", "تركيب مخصص")
+
+    val allShortcuts = remember {
+        listOf(
+            // التحرير والملفات
+            ShortcutItem("تحديد الكل", "Ctrl+A", "التحرير والملفات", listOf("ctrl", "a")),
+            ShortcutItem("نسخ", "Ctrl+C", "التحرير والملفات", listOf("ctrl", "c")),
+            ShortcutItem("قص", "Ctrl+X", "التحرير والملفات", listOf("ctrl", "x")),
+            ShortcutItem("لصق", "Ctrl+V", "التحرير والملفات", listOf("ctrl", "v")),
+            ShortcutItem("تراجع", "Ctrl+Z", "التحرير والملفات", listOf("ctrl", "z")),
+            ShortcutItem("إعادة", "Ctrl+Y", "التحرير والملفات", listOf("ctrl", "y")),
+            ShortcutItem("حفظ", "Ctrl+S", "التحرير والملفات", listOf("ctrl", "s")),
+            ShortcutItem("حفظ باسم", "Ctrl+Shift+S", "التحرير والملفات", listOf("ctrl", "shift", "s")),
+            ShortcutItem("بحث", "Ctrl+F", "التحرير والملفات", listOf("ctrl", "f")),
+            ShortcutItem("استبدال", "Ctrl+H", "التحرير والملفات", listOf("ctrl", "h")),
+            ShortcutItem("جديد", "Ctrl+N", "التحرير والملفات", listOf("ctrl", "n")),
+            ShortcutItem("فتح ملف", "Ctrl+O", "التحرير والملفات", listOf("ctrl", "o")),
+            ShortcutItem("طباعة", "Ctrl+P", "التحرير والملفات", listOf("ctrl", "p")),
+            ShortcutItem("تكبير", "Ctrl +", "التحرير والملفات", listOf("ctrl", "plus")),
+            ShortcutItem("تصغير", "Ctrl -", "التحرير والملفات", listOf("ctrl", "minus")),
+            ShortcutItem("حجم افتراضي", "Ctrl+0", "التحرير والملفات", listOf("ctrl", "0")),
+
+            // النظام والنوافذ
+            ShortcutItem("تبديل النوافذ", "Alt+Tab", "النظام والنوافذ", listOf("alt", "tab")),
+            ShortcutItem("سطح المكتب", "Win+D", "النظام والنوافذ", listOf("win", "d")),
+            ShortcutItem("مستكشف الملفات", "Win+E", "النظام والنوافذ", listOf("win", "e")),
+            ShortcutItem("تشغيل (Run)", "Win+R", "النظام والنوافذ", listOf("win", "r")),
+            ShortcutItem("الإعدادات", "Win+I", "النظام والنوافذ", listOf("win", "i")),
+            ShortcutItem("البحث", "Win+S", "النظام والنوافذ", listOf("win", "s")),
+            ShortcutItem("الحافظة", "Win+V", "النظام والنوافذ", listOf("win", "v")),
+            ShortcutItem("لقطة شاشة", "Win+Shift+S", "النظام والنوافذ", listOf("win", "shift", "s")),
+            ShortcutItem("قائمة النظام", "Win+X", "النظام والنوافذ", listOf("win", "x")),
+            ShortcutItem("قفل الشاشة", "Win+L", "النظام والنوافذ", listOf("win", "l")),
+            ShortcutItem("مدير المهام", "Ctrl+Shift+Esc", "النظام والنوافذ", listOf("ctrl", "shift", "esc")),
+            ShortcutItem("إغلاق النافذة", "Alt+F4", "النظام والنوافذ", listOf("alt", "f4")),
+            ShortcutItem("تكبير النافذة", "Win+▲", "النظام والنوافذ", listOf("win", "up")),
+            ShortcutItem("تصغير النافذة", "Win+▼", "النظام والنوافذ", listOf("win", "down")),
+            ShortcutItem("محاذاة يمين", "Win+▶", "النظام والنوافذ", listOf("win", "right")),
+            ShortcutItem("محاذاة يسار", "Win+◀", "النظام والنوافذ", listOf("win", "left")),
+            ShortcutItem("مكتب جديد", "Ctrl+Win+D", "النظام والنوافذ", listOf("ctrl", "win", "d")),
+            ShortcutItem("مكتب تالي", "Ctrl+Win+▶", "النظام والنوافذ", listOf("ctrl", "win", "right")),
+            ShortcutItem("مكتب سابق", "Ctrl+Win+◀", "النظام والنوافذ", listOf("ctrl", "win", "left")),
+
+            // المتصفح
+            ShortcutItem("تبويب جديد", "Ctrl+T", "المتصفح", listOf("ctrl", "t")),
+            ShortcutItem("إغلاق التبويب", "Ctrl+W", "المتصفح", listOf("ctrl", "w")),
+            ShortcutItem("إعادة فتح تبويب", "Ctrl+Shift+T", "المتصفح", listOf("ctrl", "shift", "t")),
+            ShortcutItem("التبويب التالي", "Ctrl+Tab", "المتصفح", listOf("ctrl", "tab")),
+            ShortcutItem("التبويب السابق", "Ctrl+Shift+Tab", "المتصفح", listOf("ctrl", "shift", "tab")),
+            ShortcutItem("تحديث الصفحة", "Ctrl+R", "المتصفح", listOf("ctrl", "r")),
+            ShortcutItem("شريط العنوان", "Ctrl+L", "المتصفح", listOf("ctrl", "l")),
+            ShortcutItem("التنزيلات", "Ctrl+J", "المتصفح", listOf("ctrl", "j")),
+            ShortcutItem("تصفح خفي", "Ctrl+Shift+N", "المتصفح", listOf("ctrl", "shift", "n")),
+            ShortcutItem("إضافة للمفضلة", "Ctrl+D", "المتصفح", listOf("ctrl", "d"))
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -536,11 +610,11 @@ fun KeyboardScreen(client: PcClient) {
             }
         }
 
-        // Essential Keys
-        Text("أزرار سريعة", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        // Essential Keys Row 1
+        Text("أزرار سريعة ومفاتيح التحكم", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             KeyButton("Enter", Modifier.weight(1f)) { client.sendKey("enter") }
             KeyButton("حذف", Modifier.weight(1f), Icons.AutoMirrored.Filled.Backspace) {
@@ -549,6 +623,45 @@ fun KeyboardScreen(client: PcClient) {
             KeyButton("مسافة", Modifier.weight(1f)) { client.sendKey("space") }
             KeyButton("Tab", Modifier.weight(0.8f)) { client.sendKey("tab") }
             KeyButton("Esc", Modifier.weight(0.8f)) { client.sendKey("esc") }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            KeyButton("Del", Modifier.weight(1f)) { client.sendKey("delete") }
+            KeyButton("Home", Modifier.weight(1f)) { client.sendKey("home") }
+            KeyButton("End", Modifier.weight(1f)) { client.sendKey("end") }
+            KeyButton("PgUp", Modifier.weight(1f)) { client.sendKey("pageup") }
+            KeyButton("PgDn", Modifier.weight(1f)) { client.sendKey("pagedown") }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            KeyButton("Win", Modifier.weight(1f)) { client.sendKey("win") }
+            KeyButton("Caps", Modifier.weight(1f)) { client.sendKey("capslock") }
+            KeyButton("Ins", Modifier.weight(1f)) { client.sendKey("insert") }
+            KeyButton("PrtSc", Modifier.weight(1f)) { client.sendKey("printscreen") }
+        }
+
+        // Function Keys F1-F12 (Horizontal Scroll)
+        Text("مفاتيح الوظائف (F1 - F12)", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            (1..12).forEach { num ->
+                FilledTonalButton(
+                    onClick = { client.sendKey("f$num") },
+                    modifier = Modifier.height(42.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp)
+                ) {
+                    Text("F$num", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
 
         // Arrow Keys D-Pad
@@ -560,68 +673,159 @@ fun KeyboardScreen(client: PcClient) {
         ) {
             FilledTonalButton(
                 onClick = { client.sendKey("up") },
-                modifier = Modifier.size(width = 84.dp, height = 48.dp)
+                modifier = Modifier.size(width = 84.dp, height = 46.dp)
             ) {
                 Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Up")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FilledTonalButton(
                     onClick = { client.sendKey("right") },
-                    modifier = Modifier.size(width = 84.dp, height = 48.dp)
+                    modifier = Modifier.size(width = 84.dp, height = 46.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Right")
                 }
                 FilledTonalButton(
                     onClick = { client.sendKey("enter") },
-                    modifier = Modifier.size(width = 84.dp, height = 48.dp)
+                    modifier = Modifier.size(width = 84.dp, height = 46.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardReturn, contentDescription = "Enter")
                 }
                 FilledTonalButton(
                     onClick = { client.sendKey("left") },
-                    modifier = Modifier.size(width = 84.dp, height = 48.dp)
+                    modifier = Modifier.size(width = 84.dp, height = 46.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Left")
                 }
             }
             FilledTonalButton(
                 onClick = { client.sendKey("down") },
-                modifier = Modifier.size(width = 84.dp, height = 48.dp)
+                modifier = Modifier.size(width = 84.dp, height = 46.dp)
             ) {
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Down")
             }
         }
 
-        // Shortcuts
-        Text("اختصارات لوحة المفاتيح", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-        val shortcuts = listOf(
-            Triple("نسخ", "Ctrl+C", arrayOf("ctrl", "c")),
-            Triple("لصق", "Ctrl+V", arrayOf("ctrl", "v")),
-            Triple("تراجع", "Ctrl+Z", arrayOf("ctrl", "z")),
-            Triple("حفظ", "Ctrl+S", arrayOf("ctrl", "s")),
-            Triple("تبديل النوافذ", "Alt+Tab", arrayOf("alt", "tab")),
-            Triple("سطح المكتب", "Win+D", arrayOf("win", "d")),
-            Triple("مدير المهام", "Ctrl+Shift+Esc", arrayOf("ctrl", "shift", "esc")),
-            Triple("إغلاق النافذة", "Alt+F4", arrayOf("alt", "f4"))
-        )
-        shortcuts.chunked(2).forEach { pair ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        // Shortcuts Category Filter
+        Text("جميع اختصارات لوحة المفاتيح", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            categories.forEach { cat ->
+                FilterChip(
+                    selected = selectedCategory == cat,
+                    onClick = { selectedCategory = cat },
+                    label = { Text(cat, fontSize = 12.sp) }
+                )
+            }
+        }
+
+        // Custom Shortcut Builder
+        if (selectedCategory == "تركيب مخصص" || selectedCategory == "الكل") {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(16.dp)
             ) {
-                pair.forEach { (title, sub, keys) ->
-                    FilledTonalButton(
-                        onClick = { client.sendShortcut(*keys) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(58.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("تركيب اختصار مخصص", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            Text(sub, fontSize = 11.sp, color = Color(0xFF94A3B8))
+                        FilterChip(
+                            selected = useCtrl,
+                            onClick = { useCtrl = !useCtrl },
+                            label = { Text("Ctrl") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = useAlt,
+                            onClick = { useAlt = !useAlt },
+                            label = { Text("Alt") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = useShift,
+                            onClick = { useShift = !useShift },
+                            label = { Text("Shift") },
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilterChip(
+                            selected = useWin,
+                            onClick = { useWin = !useWin },
+                            label = { Text("Win") },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = customKey,
+                            onValueChange = { customKey = it.take(12) },
+                            label = { Text("المفتاح (مثل: a, f4, tab)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                val keys = buildList {
+                                    if (useCtrl) add("ctrl")
+                                    if (useAlt) add("alt")
+                                    if (useShift) add("shift")
+                                    if (useWin) add("win")
+                                    val k = customKey.trim().lowercase()
+                                    if (k.isNotEmpty()) add(k)
+                                }
+                                if (keys.isNotEmpty()) {
+                                    client.sendShortcut(*keys.toTypedArray())
+                                }
+                            },
+                            modifier = Modifier.height(54.dp)
+                        ) {
+                            Text("تنفيذ")
                         }
+                    }
+                }
+            }
+        }
+
+        // Filtered Shortcuts Grid
+        if (selectedCategory != "تركيب مخصص") {
+            val filtered = if (selectedCategory == "الكل") {
+                allShortcuts
+            } else {
+                allShortcuts.filter { it.category == selectedCategory }
+            }
+            filtered.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    pair.forEach { item ->
+                        FilledTonalButton(
+                            onClick = { client.sendShortcut(*item.keys.toTypedArray()) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(58.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(item.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text(item.subtitle, fontSize = 11.sp, color = Color(0xFF94A3B8))
+                            }
+                        }
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -712,7 +916,7 @@ fun MediaPowerScreen(client: PcClient) {
                             .weight(1f)
                             .height(50.dp)
                     ) {
-                        Icon(Icons.Default.VolumeDown, contentDescription = null)
+                        Icon(Icons.AutoMirrored.Filled.VolumeDown, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
                         Text("خفض الصوت")
                     }
