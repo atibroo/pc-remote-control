@@ -1,0 +1,993 @@
+package com.pcremote.control
+
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mouse
+import androidx.compose.material.icons.filled.NightsStay
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.VolumeDown
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private val AppColorScheme = darkColorScheme(
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF082F49),
+    secondary = Color(0xFFA855F7),
+    background = Color(0xFF0B1120),
+    surface = Color(0xFF111827),
+    surfaceVariant = Color(0xFF1E293B),
+    onBackground = Color(0xFFF8FAFC),
+    onSurface = Color(0xFFF8FAFC),
+    error = Color(0xFFEF4444)
+)
+
+class MainActivity : ComponentActivity() {
+    private val pcClient = PcClient()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MaterialTheme(colorScheme = AppColorScheme) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    PcRemoteApp(pcClient)
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        pcClient.disconnect()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PcRemoteApp(client: PcClient) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("pc_remote_prefs", Context.MODE_PRIVATE) }
+
+    var savedIp by remember { mutableStateOf(prefs.getString("ip", "192.168.1.10") ?: "192.168.1.10") }
+    var savedPort by remember { mutableStateOf(prefs.getString("port", "8765") ?: "8765") }
+    var savedPin by remember { mutableStateOf(prefs.getString("pin", "1234") ?: "1234") }
+
+    val connectionState by client.state.collectAsState()
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var showConnectDialog by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Computer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "التحكم بالكمبيوتر",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 18.sp
+                            )
+                            val subtitle = when (val s = connectionState) {
+                                is ConnectionState.Connected -> "متصل بـ ${s.hostName}"
+                                is ConnectionState.Connecting -> "جارٍ الاتصال..."
+                                is ConnectionState.Error -> "خطأ: ${s.message}"
+                                ConnectionState.Disconnected -> "غير متصل"
+                            }
+                            Text(
+                                text = subtitle,
+                                fontSize = 12.sp,
+                                color = when (connectionState) {
+                                    is ConnectionState.Connected -> Color(0xFF4ADE80)
+                                    is ConnectionState.Error -> MaterialTheme.colorScheme.error
+                                    else -> Color(0xFF94A3B8)
+                                }
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    val isConnected = connectionState is ConnectionState.Connected
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (isConnected) Color(0xFF14532D) else Color(0xFF1E293B),
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { showConnectDialog = true }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isConnected) Color(0xFF4ADE80) else Color(0xFFF59E0B))
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isConnected) "إعدادات" else "اتصال",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Default.Mouse, contentDescription = null) },
+                    label = { Text("الماوس") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Default.Keyboard, contentDescription = null) },
+                    label = { Text("لوحة المفاتيح") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.SettingsRemote, contentDescription = null) },
+                    label = { Text("الوسائط والطاقة") }
+                )
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .background(MaterialTheme.colorScheme.background)
+        ) {
+            when (selectedTab) {
+                0 -> TouchpadScreen(client, connectionState is ConnectionState.Connected) {
+                    showConnectDialog = true
+                }
+                1 -> KeyboardScreen(client)
+                2 -> MediaPowerScreen(client)
+            }
+        }
+    }
+
+    if (showConnectDialog) {
+        ConnectionDialog(
+            initialIp = savedIp,
+            initialPort = savedPort,
+            initialPin = savedPin,
+            connectionState = connectionState,
+            client = client,
+            onDismiss = { showConnectDialog = false },
+            onConnect = { ip, port, pin ->
+                savedIp = ip
+                savedPort = port
+                savedPin = pin
+                prefs.edit()
+                    .putString("ip", ip)
+                    .putString("port", port)
+                    .putString("pin", pin)
+                    .apply()
+                client.connect(ip, port.toIntOrNull() ?: 8765, pin)
+            },
+            onDisconnect = { client.disconnect() }
+        )
+    }
+}
+
+@Composable
+fun TouchpadScreen(
+    client: PcClient,
+    isConnected: Boolean,
+    onOpenConnect: () -> Unit
+) {
+    var sensitivity by remember { mutableFloatStateOf(1.6f) }
+    var remainderX by remember { mutableFloatStateOf(0f) }
+    var remainderY by remember { mutableFloatStateOf(0f) }
+    var scrollRemainder by remember { mutableFloatStateOf(0f) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (!isConnected) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenConnect() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Wifi, contentDescription = null, tint = Color(0xFFF59E0B))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "أنت غير متصل بالكمبيوتر. اضغط هنا للاتصال.",
+                        fontSize = 13.sp,
+                        color = Color(0xFFE2E8F0)
+                    )
+                }
+            }
+        }
+
+        // Sensitivity Bar
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("حساسية الماوس", fontSize = 13.sp, color = Color(0xFF94A3B8))
+            Spacer(Modifier.width(12.dp))
+            Slider(
+                value = sensitivity,
+                onValueChange = { sensitivity = it },
+                valueRange = 0.5f..4.0f,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = String.format("%.1fx", sensitivity),
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        // Main Touchpad + Right Scroll Strip
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Touchpad Area
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF162032), Color(0xFF0F172A))
+                        )
+                    )
+                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(20.dp))
+                    .pointerInput(sensitivity) {
+                        detectTapGestures(
+                            onTap = { client.click("left") },
+                            onDoubleTap = { client.click("left", doubleClick = true) },
+                            onLongPress = { client.click("right") }
+                        )
+                    }
+                    .pointerInput(sensitivity) {
+                        detectDragGestures(
+                            onDragEnd = {
+                                remainderX = 0f
+                                remainderY = 0f
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                val totalX = dragAmount.x * sensitivity + remainderX
+                                val totalY = dragAmount.y * sensitivity + remainderY
+                                val dx = totalX.roundToInt()
+                                val dy = totalY.roundToInt()
+                                remainderX = totalX - dx
+                                remainderY = totalY - dy
+                                if (dx != 0 || dy != 0) {
+                                    client.moveMouse(dx, dy)
+                                }
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.TouchApp,
+                        contentDescription = null,
+                        tint = Color(0xFF334155),
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "اسحب للتحريك • نقرة لليسار\nنقرتان للفتح • مطوّلة لليمين",
+                        color = Color(0xFF64748B),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            // Scroll Strip
+            Box(
+                modifier = Modifier
+                    .width(52.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF1E293B))
+                    .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragEnd = { scrollRemainder = 0f },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                val total = (-dragAmount.y / 14f) + scrollRemainder
+                                val step = total.roundToInt()
+                                scrollRemainder = total - step
+                                if (step != 0) {
+                                    client.scroll(step)
+                                }
+                            }
+                        )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .padding(vertical = 16.dp)
+                ) {
+                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, tint = Color(0xFF94A3B8))
+                    Text(
+                        text = "تمرير",
+                        fontSize = 11.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = Color(0xFF94A3B8))
+                }
+            }
+        }
+
+        // Mouse Buttons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            FilledTonalButton(
+                onClick = { client.click("left") },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("زر أيسر", fontWeight = FontWeight.SemiBold)
+            }
+            OutlinedButton(
+                onClick = { client.click("middle") },
+                modifier = Modifier.height(54.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("وسط")
+            }
+            FilledTonalButton(
+                onClick = { client.click("right") },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("زر أيمن", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+fun KeyboardScreen(client: PcClient) {
+    var textInput by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Text Sender Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text("إرسال نص إلى الكمبيوتر", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = textInput,
+                    onValueChange = { textInput = it },
+                    placeholder = { Text("اكتب النص هنا...") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = false,
+                    maxLines = 3
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            if (textInput.isNotEmpty()) {
+                                client.sendText(textInput)
+                                textInput = ""
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("إرسال النص")
+                    }
+                    OutlinedButton(onClick = { textInput = "" }) {
+                        Text("مسح")
+                    }
+                }
+            }
+        }
+
+        // Essential Keys
+        Text("أزرار سريعة", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            KeyButton("Enter", Modifier.weight(1f)) { client.sendKey("enter") }
+            KeyButton("حذف", Modifier.weight(1f), Icons.AutoMirrored.Filled.Backspace) {
+                client.sendKey("backspace")
+            }
+            KeyButton("مسافة", Modifier.weight(1f)) { client.sendKey("space") }
+            KeyButton("Tab", Modifier.weight(0.8f)) { client.sendKey("tab") }
+            KeyButton("Esc", Modifier.weight(0.8f)) { client.sendKey("esc") }
+        }
+
+        // Arrow Keys D-Pad
+        Text("الأسهم والتنقل", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilledTonalButton(
+                onClick = { client.sendKey("up") },
+                modifier = Modifier.size(width = 84.dp, height = 48.dp)
+            ) {
+                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "Up")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledTonalButton(
+                    onClick = { client.sendKey("right") },
+                    modifier = Modifier.size(width = 84.dp, height = 48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Right")
+                }
+                FilledTonalButton(
+                    onClick = { client.sendKey("enter") },
+                    modifier = Modifier.size(width = 84.dp, height = 48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardReturn, contentDescription = "Enter")
+                }
+                FilledTonalButton(
+                    onClick = { client.sendKey("left") },
+                    modifier = Modifier.size(width = 84.dp, height = 48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Left")
+                }
+            }
+            FilledTonalButton(
+                onClick = { client.sendKey("down") },
+                modifier = Modifier.size(width = 84.dp, height = 48.dp)
+            ) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Down")
+            }
+        }
+
+        // Shortcuts
+        Text("اختصارات لوحة المفاتيح", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        val shortcuts = listOf(
+            Triple("نسخ", "Ctrl+C", arrayOf("ctrl", "c")),
+            Triple("لصق", "Ctrl+V", arrayOf("ctrl", "v")),
+            Triple("تراجع", "Ctrl+Z", arrayOf("ctrl", "z")),
+            Triple("حفظ", "Ctrl+S", arrayOf("ctrl", "s")),
+            Triple("تبديل النوافذ", "Alt+Tab", arrayOf("alt", "tab")),
+            Triple("سطح المكتب", "Win+D", arrayOf("win", "d")),
+            Triple("مدير المهام", "Ctrl+Shift+Esc", arrayOf("ctrl", "shift", "esc")),
+            Triple("إغلاق النافذة", "Alt+F4", arrayOf("alt", "f4"))
+        )
+        shortcuts.chunked(2).forEach { pair ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                pair.forEach { (title, sub, keys) ->
+                    FilledTonalButton(
+                        onClick = { client.sendShortcut(*keys) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(58.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text(sub, fontSize = 11.sp, color = Color(0xFF94A3B8))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun KeyButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    onClick: () -> Unit
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier.height(48.dp),
+        shape = RoundedCornerShape(12.dp),
+        contentPadding = PaddingValues(horizontal = 6.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = label, modifier = Modifier.size(18.dp))
+        } else {
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+fun MediaPowerScreen(client: PcClient) {
+    var pendingPowerAction by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        // Media Controls
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("التحكم بالوسائط والصوت", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    FilledTonalButton(
+                        onClick = { client.mediaAction("prev") },
+                        modifier = Modifier.size(64.dp),
+                        shape = CircleShape
+                    ) {
+                        Icon(Icons.Default.SkipPrevious, contentDescription = "السابق")
+                    }
+                    Button(
+                        onClick = { client.mediaAction("play_pause") },
+                        modifier = Modifier.size(72.dp),
+                        shape = CircleShape
+                    ) {
+                        Row {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Icon(Icons.Default.Pause, contentDescription = null)
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = { client.mediaAction("next") },
+                        modifier = Modifier.size(64.dp),
+                        shape = CircleShape
+                    ) {
+                        Icon(Icons.Default.SkipNext, contentDescription = "التالي")
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = { client.mediaAction("vol_down") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                    ) {
+                        Icon(Icons.Default.VolumeDown, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("خفض الصوت")
+                    }
+                    OutlinedButton(
+                        onClick = { client.mediaAction("mute") },
+                        modifier = Modifier.height(50.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = "كتم")
+                    }
+                    FilledTonalButton(
+                        onClick = { client.mediaAction("vol_up") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("رفع الصوت")
+                    }
+                }
+            }
+        }
+
+        // Presentation & Screen
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("العرض والشاشة", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = { client.sendKey("f11") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("ملء الشاشة (F11)")
+                    }
+                    FilledTonalButton(
+                        onClick = { client.sendKey("f5") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("بدء العرض (F5)")
+                    }
+                }
+            }
+        }
+
+        // System Power
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("الطاقة والنظام", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = { pendingPowerAction = "lock" to "قفل الشاشة" },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                    ) {
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("قفل الشاشة")
+                    }
+                    FilledTonalButton(
+                        onClick = { pendingPowerAction = "sleep" to "وضع السكون" },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                    ) {
+                        Icon(Icons.Default.NightsStay, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("سكون")
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = { pendingPowerAction = "restart" to "إعادة تشغيل الكمبيوتر" },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("إعادة تشغيل", color = Color.White)
+                    }
+                    Button(
+                        onClick = { pendingPowerAction = "shutdown" to "إيقاف تشغيل الكمبيوتر" },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                    ) {
+                        Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("إيقاف التشغيل", color = Color.White)
+                    }
+                }
+            }
+        }
+    }
+
+    pendingPowerAction?.let { (action, label) ->
+        AlertDialog(
+            onDismissRequest = { pendingPowerAction = null },
+            title = { Text("تأكيد الإجراء") },
+            text = { Text("هل أنت متأكد من تنفيذ: $label؟") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        client.powerAction(action)
+                        pendingPowerAction = null
+                    }
+                ) {
+                    Text("نعم، نفّذ")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPowerAction = null }) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun ConnectionDialog(
+    initialIp: String,
+    initialPort: String,
+    initialPin: String,
+    connectionState: ConnectionState,
+    client: PcClient,
+    onDismiss: () -> Unit,
+    onConnect: (String, String, String) -> Unit,
+    onDisconnect: () -> Unit
+) {
+    var ip by remember { mutableStateOf(initialIp) }
+    var port by remember { mutableStateOf(initialPort) }
+    var pin by remember { mutableStateOf(initialPin) }
+    var scanning by remember { mutableStateOf(false) }
+    var discovered by remember { mutableStateOf<List<DiscoveredPc>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("الاتصال بالكمبيوتر") },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        scanning = true
+                        scope.launch {
+                            discovered = client.discoverServers()
+                            scanning = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !scanning
+                ) {
+                    if (scanning) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("جارٍ البحث في الشبكة...")
+                    } else {
+                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("بحث تلقائي في Wi-Fi")
+                    }
+                }
+
+                if (discovered.isNotEmpty()) {
+                    Text("الأجهزة المكتشفة:", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    discovered.forEach { pc ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    ip = pc.ip
+                                    port = pc.port.toString()
+                                },
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Computer, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    Text(pc.name, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    Text("${pc.ip}:${pc.port}", fontSize = 11.sp, color = Color(0xFF94A3B8))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = ip,
+                    onValueChange = { ip = it },
+                    label = { Text("عنوان IP للكمبيوتر") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = port,
+                        onValueChange = { port = it },
+                        label = { Text("المنفذ") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it },
+                        label = { Text("رمز PIN") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (connectionState is ConnectionState.Connected) {
+                Button(
+                    onClick = {
+                        onDisconnect()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
+                ) {
+                    Text("قطع الاتصال", color = Color.White)
+                }
+            } else {
+                Button(
+                    onClick = {
+                        onConnect(ip, port, pin)
+                        onDismiss()
+                    }
+                ) {
+                    Text("اتصال")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("إغلاق")
+            }
+        }
+    )
+}
