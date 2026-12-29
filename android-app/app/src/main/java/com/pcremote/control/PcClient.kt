@@ -1,17 +1,23 @@
 package com.pcremote.control
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.BufferedWriter
+import java.io.DataInputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.DatagramPacket
@@ -40,17 +46,35 @@ class PcClient {
     private var writer: BufferedWriter? = null
     private val writeLock = Any()
 
+    private var streamSocket: Socket? = null
+    private var streamJob: Job? = null
+
+    private var connectedIp: String = ""
+    private var connectedPort: Int = 8765
+    private var connectedPin: String = ""
+
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
+
+    private val _screenFrame = MutableStateFlow<Bitmap?>(null)
+    val screenFrame: StateFlow<Bitmap?> = _screenFrame.asStateFlow()
+
+    private val _pcScreenSize = MutableStateFlow(1920 to 1080)
+    val pcScreenSize: StateFlow<Pair<Int, Int>> = _pcScreenSize.asStateFlow()
+
+    private val _isStreaming = MutableStateFlow(false)
+    val isStreaming: StateFlow<Boolean> = _isStreaming.asStateFlow()
 
     fun connect(ip: String, port: Int, pin: String) {
         scope.launch {
             disconnectInternal()
             _state.value = ConnectionState.Connecting
             try {
+                val cleanIp = ip.trim()
+                val cleanPin = pin.trim()
                 val s = Socket()
                 s.tcpNoDelay = true
-                s.connect(InetSocketAddress(ip.trim(), port), 4000)
+                s.connect(InetSocketAddress(cleanIp, port), 4000)
                 s.soTimeout = 4000
 
                 val w = BufferedWriter(OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8))
@@ -58,7 +82,7 @@ class PcClient {
 
                 val authJson = JSONObject().apply {
                     put("type", "auth")
-                    put("pin", pin.trim())
+                    put("pin", cleanPin)
                 }.toString()
 
                 w.write(authJson)
@@ -78,13 +102,19 @@ class PcClient {
                 s.soTimeout = 0
                 socket = s
                 writer = w
-                val hostName = resp.optString("hostname", ip)
-                _state.value = ConnectionState.Connected(hostName, ip)
+                connectedIp = cleanIp
+                connectedPort = port
+                connectedPin = cleanPin
 
-                // Listen for unexpected disconnect
+                val sw = resp.optInt("screen_w", 1920)
+                val sh = resp.optInt("screen_h", 1080)
+                _pcScreenSize.value = sw to sh
+
+                val hostName = resp.optString("hostname", cleanIp)
+                _state.value = ConnectionState.Connected(hostName, cleanIp)
+
                 while (s.isConnected && !s.isClosed) {
                     val line = r.readLine() ?: break
-                    // Future server messages can be handled here
                     if (line.isEmpty()) continue
                 }
                 if (_state.value is ConnectionState.Connected) {
@@ -99,6 +129,66 @@ class PcClient {
         }
     }
 
+    fun startScreenStream(quality: Int = 55, maxWidth: Int = 960, fps: Int = 15) {
+        if (_state.value !is ConnectionState.Connected) return
+        stopScreenStream()
+        streamJob = scope.launch {
+            _isStreaming.value = true
+            try {
+                val s = Socket()
+                s.tcpNoDelay = true
+                s.connect(InetSocketAddress(connectedIp, connectedPort + 2), 4000)
+                streamSocket = s
+
+                val w = BufferedWriter(OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8))
+                val authJson = JSONObject().apply {
+                    put("type", "auth")
+                    put("pin", connectedPin)
+                    put("quality", quality)
+                    put("max_width", maxWidth)
+                    put("fps", fps)
+                }.toString()
+                w.write(authJson)
+                w.newLine()
+                w.flush()
+
+                val dis = DataInputStream(BufferedInputStream(s.getInputStream(), 65536))
+                while (isActive && s.isConnected && !s.isClosed) {
+                    val len = dis.readInt()
+                    val origW = dis.readInt()
+                    val origH = dis.readInt()
+                    if (len <= 0 || len > 10_000_000) break
+                    val bytes = ByteArray(len)
+                    dis.readFully(bytes)
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, len)
+                    if (bmp != null) {
+                        _pcScreenSize.value = origW to origH
+                        _screenFrame.value = bmp
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                stopStreamSocketOnly()
+                _isStreaming.value = false
+            }
+        }
+    }
+
+    fun stopScreenStream() {
+        streamJob?.cancel()
+        streamJob = null
+        stopStreamSocketOnly()
+        _isStreaming.value = false
+    }
+
+    private fun stopStreamSocketOnly() {
+        try {
+            streamSocket?.close()
+        } catch (_: Exception) {
+        }
+        streamSocket = null
+    }
+
     fun disconnect() {
         scope.launch {
             disconnectInternal()
@@ -107,6 +197,8 @@ class PcClient {
     }
 
     private fun disconnectInternal() {
+        stopScreenStream()
+        _screenFrame.value = null
         synchronized(writeLock) {
             try {
                 writer?.close()
@@ -150,9 +242,27 @@ class PcClient {
         })
     }
 
+    fun moveMouseAbs(x: Int, y: Int) {
+        sendJson(JSONObject().apply {
+            put("type", "mouse_move_abs")
+            put("x", x)
+            put("y", y)
+        })
+    }
+
     fun click(button: String = "left", doubleClick: Boolean = false) {
         sendJson(JSONObject().apply {
             put("type", "mouse_click")
+            put("button", button)
+            put("double", doubleClick)
+        })
+    }
+
+    fun clickAt(x: Int, y: Int, button: String = "left", doubleClick: Boolean = false) {
+        sendJson(JSONObject().apply {
+            put("type", "mouse_click_at")
+            put("x", x)
+            put("y", y)
             put("button", button)
             put("double", doubleClick)
         })

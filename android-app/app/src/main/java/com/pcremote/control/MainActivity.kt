@@ -5,11 +5,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Computer
+import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -53,6 +55,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.AlertDialog
@@ -92,15 +95,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -228,20 +236,26 @@ fun PcRemoteApp(client: PcClient) {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.Mouse, contentDescription = null) },
-                    label = { Text("الماوس") }
+                    icon = { Icon(Icons.Default.DesktopWindows, contentDescription = null) },
+                    label = { Text("الشاشة") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Default.Keyboard, contentDescription = null) },
-                    label = { Text("لوحة المفاتيح") }
+                    icon = { Icon(Icons.Default.Mouse, contentDescription = null) },
+                    label = { Text("الماوس") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
+                    icon = { Icon(Icons.Default.Keyboard, contentDescription = null) },
+                    label = { Text("لوحة المفاتيح") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
                     icon = { Icon(Icons.Default.SettingsRemote, contentDescription = null) },
-                    label = { Text("الوسائط والطاقة") }
+                    label = { Text("الوسائط") }
                 )
             }
         }
@@ -253,11 +267,14 @@ fun PcRemoteApp(client: PcClient) {
                 .background(MaterialTheme.colorScheme.background)
         ) {
             when (selectedTab) {
-                0 -> TouchpadScreen(client, connectionState is ConnectionState.Connected) {
+                0 -> LiveScreenView(client, connectionState is ConnectionState.Connected) {
                     showConnectDialog = true
                 }
-                1 -> KeyboardScreen(client)
-                2 -> MediaPowerScreen(client)
+                1 -> TouchpadScreen(client, connectionState is ConnectionState.Connected) {
+                    showConnectDialog = true
+                }
+                2 -> KeyboardScreen(client)
+                3 -> MediaPowerScreen(client)
             }
         }
     }
@@ -283,6 +300,252 @@ fun PcRemoteApp(client: PcClient) {
             },
             onDisconnect = { client.disconnect() }
         )
+    }
+}
+
+@Composable
+fun LiveScreenView(
+    client: PcClient,
+    isConnected: Boolean,
+    onOpenConnect: () -> Unit
+) {
+    val frame by client.screenFrame.collectAsState()
+    val isStreaming by client.isStreaming.collectAsState()
+    val pcSize by client.pcScreenSize.collectAsState()
+
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    var qualityLevel by remember { mutableIntStateOf(1) } // 0: سريع, 1: متوسط, 2: عالي
+    var quickText by remember { mutableStateOf("") }
+    var showQuickInput by remember { mutableStateOf(false) }
+
+    fun mapToPcCoords(offset: Offset, bmpW: Int, bmpH: Int): Pair<Int, Int>? {
+        if (boxSize.width <= 0 || boxSize.height <= 0 || bmpW <= 0 || bmpH <= 0) return null
+        val bw = boxSize.width.toFloat()
+        val bh = boxSize.height.toFloat()
+        val scale = minOf(bw / bmpW, bh / bmpH)
+        val drawW = bmpW * scale
+        val drawH = bmpH * scale
+        val left = (bw - drawW) / 2f
+        val top = (bh - drawH) / 2f
+        val normX = ((offset.x - left) / drawW).coerceIn(0f, 1f)
+        val normY = ((offset.y - top) / drawH).coerceIn(0f, 1f)
+        return (normX * pcSize.first).roundToInt() to (normY * pcSize.second).roundToInt()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (!isConnected) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpenConnect() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Wifi, contentDescription = null, tint = Color(0xFFF59E0B))
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "أنت غير متصل بالكمبيوتر. اضغط هنا للاتصال أولاً.",
+                        fontSize = 13.sp,
+                        color = Color(0xFFE2E8F0)
+                    )
+                }
+            }
+        }
+
+        // Stream Controls Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    if (isStreaming) {
+                        client.stopScreenStream()
+                    } else {
+                        val (q, w, fps) = when (qualityLevel) {
+                            0 -> Triple(40, 720, 20)
+                            2 -> Triple(75, 1280, 12)
+                            else -> Triple(55, 960, 15)
+                        }
+                        client.startScreenStream(quality = q, maxWidth = w, fps = fps)
+                    }
+                },
+                enabled = isConnected,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isStreaming) Color(0xFFDC2626) else MaterialTheme.colorScheme.primary
+                ),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = if (isStreaming) Icons.Default.Stop else Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (isStreaming) "إيقاف البث" else "عرض الشاشة مباشرة")
+            }
+
+            listOf("سريع", "متوسط", "عالي").forEachIndexed { idx, label ->
+                FilterChip(
+                    selected = qualityLevel == idx,
+                    onClick = {
+                        qualityLevel = idx
+                        if (isStreaming) {
+                            val (q, w, fps) = when (idx) {
+                                0 -> Triple(40, 720, 20)
+                                2 -> Triple(75, 1280, 12)
+                                else -> Triple(55, 960, 15)
+                            }
+                            client.startScreenStream(quality = q, maxWidth = w, fps = fps)
+                        }
+                    },
+                    label = { Text(label, fontSize = 11.sp) }
+                )
+            }
+        }
+
+        // Live Screen Canvas
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF020617))
+                .border(1.dp, Color(0xFF334155), RoundedCornerShape(16.dp))
+                .onSizeChanged { boxSize = it }
+                .pointerInput(frame, pcSize) {
+                    detectTapGestures(
+                        onTap = { offset ->
+                            val bmp = frame ?: return@detectTapGestures
+                            mapToPcCoords(offset, bmp.width, bmp.height)?.let { (x, y) ->
+                                client.clickAt(x, y, "left")
+                            }
+                        },
+                        onDoubleTap = { offset ->
+                            val bmp = frame ?: return@detectTapGestures
+                            mapToPcCoords(offset, bmp.width, bmp.height)?.let { (x, y) ->
+                                client.clickAt(x, y, "left", doubleClick = true)
+                            }
+                        },
+                        onLongPress = { offset ->
+                            val bmp = frame ?: return@detectTapGestures
+                            mapToPcCoords(offset, bmp.width, bmp.height)?.let { (x, y) ->
+                                client.clickAt(x, y, "right")
+                            }
+                        }
+                    )
+                }
+                .pointerInput(frame, pcSize) {
+                    detectDragGestures { change, _ ->
+                        change.consume()
+                        val bmp = frame ?: return@detectDragGestures
+                        mapToPcCoords(change.position, bmp.width, bmp.height)?.let { (x, y) ->
+                            client.moveMouseAbs(x, y)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            val bmp = frame
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "شاشة الكمبيوتر المباشرة",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        imageVector = Icons.Default.DesktopWindows,
+                        contentDescription = null,
+                        tint = Color(0xFF334155),
+                        modifier = Modifier.size(64.dp)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = if (isStreaming) "جارٍ تحميل شاشة الكمبيوتر..." else "اضغط على «عرض الشاشة مباشرة»\nلرؤية الكمبيوتر والتحكم به باللمس",
+                        color = Color(0xFF64748B),
+                        fontSize = 13.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+
+        if (showQuickInput) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = quickText,
+                    onValueChange = { quickText = it },
+                    placeholder = { Text("اكتب نصاً للكمبيوتر...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        if (quickText.isNotEmpty()) {
+                            client.sendText(quickText)
+                            quickText = ""
+                        }
+                    }
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        // Quick Controls Below Live Screen
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            FilledTonalButton(
+                onClick = { client.click("left") },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 4.dp)
+            ) {
+                Text("أيسر", fontSize = 12.sp)
+            }
+            FilledTonalButton(
+                onClick = { client.click("right") },
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 4.dp)
+            ) {
+                Text("أيمن", fontSize = 12.sp)
+            }
+            FilledTonalButton(
+                onClick = { client.scroll(3) },
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            ) {
+                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "تمرير لأعلى", modifier = Modifier.size(18.dp))
+            }
+            FilledTonalButton(
+                onClick = { client.scroll(-3) },
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            ) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "تمرير لأسفل", modifier = Modifier.size(18.dp))
+            }
+            OutlinedButton(
+                onClick = { showQuickInput = !showQuickInput },
+                contentPadding = PaddingValues(horizontal = 10.dp)
+            ) {
+                Icon(Icons.Default.Keyboard, contentDescription = "كتابة سريعة", modifier = Modifier.size(18.dp))
+            }
+        }
     }
 }
 
